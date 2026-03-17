@@ -1,0 +1,34 @@
+# Multi-stage build: npm build + nginx runtime
+# Stage 1: Build the Vue.js frontend
+FROM node:20-alpine AS builder
+WORKDIR /build
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
+
+# Stage 2: Serve with nginx (same as upstream)
+FROM nginxinc/nginx-unprivileged:1.29.5-alpine@sha256:e93571f3d08325964770168617743bcce2d308255ded81e38172fb1803407e74
+
+ARG APP_DIR=/opt/owasp/dependency-track-frontend/
+
+ENV TZ=Etc/UTC \
+    LANG=C.UTF-8 \
+    OIDC_SCOPE="openid profile email" \
+    BASE_PATH="/"
+
+USER root
+
+COPY --from=builder /build/dist ${APP_DIR}
+
+RUN chown -R 101:0 ${APP_DIR} \
+    && chmod -R g=u ${APP_DIR} \
+    && apk --no-cache add jq
+
+USER 101
+
+RUN mkdir /etc/nginx/templates
+COPY --chown=101:0 ./docker/etc/nginx/templates/default.conf.template /etc/nginx/templates/default.conf.template
+COPY --chmod=755 ./docker/docker-entrypoint.d/ /docker-entrypoint.d/
+
+WORKDIR ${APP_DIR}

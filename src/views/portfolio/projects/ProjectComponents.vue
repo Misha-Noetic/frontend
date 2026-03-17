@@ -62,6 +62,20 @@
             $t('message.csv_filetype')
           }}</b-dropdown-item>
         </b-dropdown>
+        <b-button
+          size="md"
+          variant="outline-warning"
+          :disabled="isReanalyzing"
+          @click="reanalyzeVulnerabilities"
+          v-permission="PERMISSIONS.VULNERABILITY_ANALYSIS"
+        >
+          <span v-if="isReanalyzing">
+            <b-spinner small type="grow" /> Analyzing...
+          </span>
+          <span v-else>
+            <span class="fa fa-shield"></span> Re-analyze
+          </span>
+        </b-button>
         <span
           id="switch-container-outdated"
           style="margin-left: 1rem; margin-right: 0.5rem"
@@ -157,6 +171,8 @@ export default {
       },
       onlyOutdated: false,
       onlyDirect: false,
+      isReanalyzing: false,
+      reanalyzePollInterval: null,
       columns: [
         {
           field: 'state',
@@ -516,6 +532,44 @@ export default {
         silent: true,
       });
     },
+    reanalyzeVulnerabilities: function () {
+      this.isReanalyzing = true;
+      let url = `${this.$api.BASE_URL}/${this.$api.URL_VULNERABILITY}/project/${this.uuid}/reanalyze`;
+      this.axios
+        .post(url)
+        .then((response) => {
+          this.$toastr.s('Vulnerability re-analysis triggered');
+          let token = response.data.token;
+          this.reanalyzePollInterval = setInterval(() => {
+            let statusUrl = `${this.$api.BASE_URL}/api/v1/event/token/${token}`;
+            this.axios
+              .get(statusUrl)
+              .then((res) => {
+                if (res.data.processing === false) {
+                  clearInterval(this.reanalyzePollInterval);
+                  this.reanalyzePollInterval = null;
+                  this.isReanalyzing = false;
+                  this.$toastr.s('Vulnerability re-analysis completed');
+                  this.refreshTable();
+                }
+              })
+              .catch(() => {
+                clearInterval(this.reanalyzePollInterval);
+                this.reanalyzePollInterval = null;
+                this.isReanalyzing = false;
+              });
+          }, 5000);
+        })
+        .catch((error) => {
+          this.isReanalyzing = false;
+          this.$toastr.w('Failed to trigger vulnerability re-analysis');
+        });
+    },
+  },
+  beforeDestroy() {
+    if (this.reanalyzePollInterval) {
+      clearInterval(this.reanalyzePollInterval);
+    }
   },
   watch: {
     onlyOutdated() {

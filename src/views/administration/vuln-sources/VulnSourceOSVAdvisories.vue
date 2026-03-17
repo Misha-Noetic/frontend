@@ -57,6 +57,21 @@
           />
         </div>
       </b-form-group>
+      <hr />
+      <b-form-group label="Mirror sync cadence (hours)">
+        <b-form-input
+          id="mirrorCadence"
+          type="number"
+          v-model.number="mirrorCadence"
+          min="1"
+          max="168"
+          style="width: 120px"
+        />
+        <p class="font-sm text-muted mt-1">
+          <span class="fa fa-question-circle">&nbsp;</span>
+          How often the OSV mirror syncs automatically (in hours).
+        </p>
+      </b-form-group>
     </b-card-body>
     <b-card-footer>
       <b-button
@@ -66,6 +81,19 @@
         @click="saveUrl"
       >
         {{ $t('message.update') }}
+      </b-button>
+      <b-button
+        variant="outline-success"
+        class="px-4 ml-2"
+        :disabled="isSyncing"
+        @click="triggerSync"
+      >
+        <span v-if="isSyncing">
+          <b-spinner small type="grow" /> Syncing...
+        </span>
+        <span v-else>
+          <span class="fa fa-refresh"></span> Sync Now
+        </span>
       </b-button>
     </b-card-footer>
     <ecosystem-modal v-on:selection="updateEcosystem" />
@@ -98,6 +126,9 @@ export default {
       osvBaseUrl: '',
       ecosystemConfig: null,
       enabledEcosystems: [],
+      mirrorCadence: 24,
+      isSyncing: false,
+      syncPollInterval: null,
       labelIcon: {
         dataOn: '\u2713',
         dataOff: '\u2715',
@@ -150,13 +181,61 @@ export default {
           propertyName: 'google.osv.alias.sync.enabled',
           propertyValue: this.aliasSyncEnabled,
         },
+        {
+          groupName: 'task-scheduler',
+          propertyName: 'osv.mirror.cadence',
+          propertyValue: String(this.mirrorCadence),
+        },
       ]);
     },
+    triggerSync: function () {
+      this.isSyncing = true;
+      let url = `${this.$api.BASE_URL}/${this.$api.URL_MIRROR}/osv`;
+      this.axios
+        .post(url)
+        .then((response) => {
+          this.$toastr.s('OSV mirror sync triggered');
+          let token = response.data.token;
+          this.pollSyncStatus(token);
+        })
+        .catch((error) => {
+          this.isSyncing = false;
+          this.$toastr.w('Failed to trigger OSV sync');
+        });
+    },
+    pollSyncStatus: function (token) {
+      this.syncPollInterval = setInterval(() => {
+        let url = `${this.$api.BASE_URL}/api/v1/event/token/${token}`;
+        this.axios
+          .get(url)
+          .then((response) => {
+            if (response.data.processing === false) {
+              clearInterval(this.syncPollInterval);
+              this.syncPollInterval = null;
+              this.isSyncing = false;
+              this.$toastr.s('OSV mirror sync completed');
+            }
+          })
+          .catch(() => {
+            clearInterval(this.syncPollInterval);
+            this.syncPollInterval = null;
+            this.isSyncing = false;
+          });
+      }, 5000);
+    },
+  },
+  beforeDestroy() {
+    if (this.syncPollInterval) {
+      clearInterval(this.syncPollInterval);
+    }
   },
   created() {
     this.axios.get(this.configUrl).then((response) => {
       let configItems = response.data.filter(function (item) {
-        return item.groupName === 'vuln-source';
+        return (
+          item.groupName === 'vuln-source' ||
+          item.groupName === 'task-scheduler'
+        );
       });
       for (let i = 0; i < configItems.length; i++) {
         let item = configItems[i];
@@ -171,11 +250,16 @@ export default {
           case 'google.osv.base.url':
             this.osvBaseUrl = item.propertyValue;
             break;
+          case 'osv.mirror.cadence':
+            this.mirrorCadence = parseInt(item.propertyValue) || 24;
+            break;
         }
       }
-      this.enabledEcosystems = this.ecosystemConfig
-        .split(';')
-        .map((ecosystem) => ecosystem.trim());
+      if (this.ecosystemConfig) {
+        this.enabledEcosystems = this.ecosystemConfig
+          .split(';')
+          .map((ecosystem) => ecosystem.trim());
+      }
     });
   },
 };

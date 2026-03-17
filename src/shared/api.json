@@ -30,6 +30,7 @@
   "URL_LICENSE_GROUP": "api/v1/licenseGroup",
   "URL_LOGIN": "api/v1/user/login",
   "URL_METRICS": "api/v1/metrics",
+  "URL_MIRROR": "api/v1/mirror",
   "URL_NOTIFICATION_PUBLISHER": "api/v1/notification/publisher",
   "URL_NOTIFICATION_RULE": "api/v1/notification/rule",
   "URL_OIDC_AVAILABLE": "api/v1/oidc/available",
